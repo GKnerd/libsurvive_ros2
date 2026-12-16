@@ -27,6 +27,7 @@
 #include <os_generic.h>
 
 // C++ system
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -86,6 +87,8 @@ private:
   double lighthouse_period_;
   // Last transform published per lighthouse, so /tf_static is only written on change.
   std::unordered_map<std::string, geometry_msgs::msg::Transform> published_lighthouses_;
+  // Stamps from libsurvive that were later than the node clock and were set to it.
+  std::atomic<uint64_t> clamped_stamps_{0};
 };
 
 }  // namespace libsurvive_ros2

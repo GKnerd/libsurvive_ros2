@@ -20,6 +20,7 @@
 
 // C++ system
 #include <chrono>
+#include <cinttypes>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -210,9 +211,27 @@ Component::~Component()
   _singleton = nullptr;
 }
 
+// Returns stamp, or now if stamp lies after now.
+static rclcpp::Time clamp_to_now(const rclcpp::Time & stamp, const rclcpp::Time & now)
+{
+  // Compared as nanoseconds, since stamp and now carry different clock types.
+  return stamp.nanoseconds() > now.nanoseconds() ? now : stamp;
+}
+
 rclcpp::Time Component::get_ros_time(const std::string & /*str*/, FLT timecode)
 {
-  return rclcpp::Time() + rclcpp::Duration(std::chrono::duration<double>(timecode));
+  rclcpp::Time stamp =
+    rclcpp::Time() + rclcpp::Duration(std::chrono::duration<double>(timecode));
+  rclcpp::Time now = this->get_clock()->now();
+  rclcpp::Time clamped = clamp_to_now(stamp, now);
+  if (clamped.nanoseconds() != stamp.nanoseconds()) {
+    uint64_t count = ++clamped_stamps_;
+    RCLCPP_WARN_THROTTLE(
+      this->get_logger(), *this->get_clock(), 5000,
+      "%" PRIu64 " stamps were later than the node clock and set to it, latest by %.3f ms",
+      count, (stamp.nanoseconds() - now.nanoseconds()) * 1e-6);
+  }
+  return clamped;
 }
 
 void Component::check_reference_basestation()
