@@ -1,151 +1,85 @@
 # libsurvive_ros2
-**A Steam-free driver for republishing Lighthouse 1.0 and 2.0 pose and sensor data to ROS2**
 
-[![CI Status](https://circleci.com/gh/asymingt/libsurvive_ros2.svg?style=svg)](https://app.circleci.com/pipelines/github/asymingt/libsurvive_ros2)
+ROS 2 driver for HTC Vive trackers and SteamVR (Lighthouse) base stations, built on [libsurvive](https://github.com/collabora/libsurvive). It publishes the pose of every tracker and base station on `/tf`, and the trackers' IMU samples as `sensor_msgs/Imu`.
 
-This is a lightweight ROS2 wrapper around the [libsurvive](https://github.com/cntools/libsurvive) project, which provides a set of drivers for 6DoF rigid body tracking using SteamVR 1.0 and 2.0 hardware. It also listens for inertial, button, configuration and device connection events, and forwards these to various topics.
+This is a fork of [asymingt/libsurvive_ros2](https://github.com/asymingt/libsurvive_ros2), maintained for a motion capture rig with 14 trackers and 3 base stations on ROS 2 Jazzy. Upstream has had no commits since 2025-06-24.
 
-This hardware is particularly useful to robotics projects, because it provides a cost effective method of obtaining ground truth with a positional accuracy typically in the sub-centimeter, sub-degree range. The final accuracy of course depends on the tracking volume, base station number and placement and level of occlusion, as well as calibration quality.
+- Changes against upstream: [CHANGELOG.md](CHANGELOG.md)
+- Open work: [TODO.md](TODO.md)
 
-The driver in this repo is largely based on the ROS1 driver [here](https://github.com/cntools/libsurvive/tree/master/tools/ros_publisher). It has been migrated to ROS2, and refactored slightly -- we use a thread to manage the blocking interaction with libsurvive, so that it doesn't lock the ROS2 callback queue and prevent messages from propagating correctly.
+## How it works
 
-When you build this code `cmake` will checkout and build the latest stable release of `libsurvive` and link against this library for you. This is to avoid having to discover it through pkg-config, and ensures that you are using a version that has been tested and is known to work well with ROS2.
+The build checks out libsurvive at a fixed commit (`GIT_TAG` in `CMakeLists.txt`), applies the patches in `patches/`, and links against it. No system-wide libsurvive is needed.
 
-Progress:
+libsurvive reads the trackers through their USB dongles and computes their poses. The node takes these poses and the IMU samples from libsurvive and publishes them:
 
-- [x] code ported
-- [x] documentation added
-- [x] foxglove example
-- [x] test imu callback
-- [x] test connect callback
-- [x] fix timestamp errors
-- [x] fix button callback (only works on Tracker 2.0 wirelessly via watchman)
-- [x] add linting checks (nice to have)
-- [ ] add unit tests
-- [ ] fix composable node (not a functional blocker right now)
-- [ ] convert to lifecycle node (nice to have)
-- [ ] add circlce, mergify and dependebot integration
+| Topic | Type | Content |
+|---|---|---|
+| `/tf` | `tf2_msgs/TFMessage` | pose of each tracker, frame `LHR-<serial>`, relative to `libsurvive_world` |
+| `/tf_static` | `tf2_msgs/TFMessage` | pose of each base station, frame `LHB-<id>`, published when new or changed |
+| `/libsurvive/imu` | `sensor_msgs/Imu` | IMU samples of each tracker, best effort, up to 250 per second and tracker |
+| `/libsurvive/joy` | `sensor_msgs/Joy` | button events |
+| `/libsurvive/cfg` | `diagnostic_msgs/KeyValue` | device configuration |
 
-# Installation instructions
+The calibration (where the base stations stand) is stored in `~/.config/libsurvive/config.json`. libsurvive writes it on shutdown and reads it at start.
 
-This has only been tested on Ubuntu 22.04 and ROS Humble, although its fairly likely to work correctly with other distributions too. Pull requests are welcome if it does not!
+## Requirements
 
-Before you do anything, you will need to install these udev rules and reload the subsystem.
+- Ubuntu 24.04 with ROS 2 Jazzy. Other setups are not tested.
+- The udev rule [`81-vive.rules`](https://github.com/collabora/libsurvive/blob/master/useful_files/81-vive.rules), so the dongles can be opened without root:
+  ```sh
+  sudo cp 81-vive.rules /etc/udev/rules.d/81-vive.rules
+  sudo udevadm control --reload-rules && sudo udevadm trigger
+  ```
+- Build dependencies of libsurvive:
+  ```sh
+  sudo apt-get install build-essential cmake freeglut3-dev liblapacke-dev libopenblas-dev \
+      libpcap-dev libusb-1.0-0-dev libx11-dev zlib1g-dev
+  ```
 
-```
-sudo curl -fsSL https://raw.githubusercontent.com/cntools/libsurvive/master/useful_files/81-vive.rules \
-    -o /etc/udev/rules.d/81-vive.rules
-sudo udevadm control --reload-rules && udevadm trigger
-```
+## Build
 
-You can now choose to build the driver natively or in a container. The benefit of launching it within a container is that it won't interfere with any pre-existing ROS installation on your machine. However, you will need docker-ce and the compose plugin for things to work.
-
-## Devcontainer build and test (easiest for development)
-
-You can open this project as a [Visual Studio Code Devcontainer](https://code.visualstudio.com/docs/devcontainers/containers). It will then prompt you for a target ROS distribution in the drop-down menu at the top of the IDE. When you select your desired distribution, the devcontainer engine will build a container for this ROS distribution, install our project dependencies, and compile the code. You can just open up a terminal and run:
+In a ROS 2 workspace:
 
 ```sh
-ros@0d81683baf55:~/ros2_ws$ ros2 launch libsurvive_ros2 libsurvive_ros2.launch.py 
-[INFO] [launch]: All log files can be found below /home/ros/.ros/log/2025-06-06-17-17-41-207302-0d81683baf55-2267
-[INFO] [launch]: Default logging verbosity is set to INFO
-[INFO] [libsurvive_ros2_node-1]: process started with pid [2304]
-[libsurvive_ros2_node-1] Info: Loaded drivers: GlobalSceneSolver, HTCVive
-[libsurvive_ros2_node-1] [INFO] [1749230261.309788197] [libsurvive.libsurvive_ros2_node]: Start listening for events..
-[libsurvive_ros2_node-1] [INFO] [1749230261.309834518] [libsurvive.libsurvive_ros2_node]: Cleaning up.
+cd ~/ros2_ws/src
+git clone https://github.com/GKnerd/libsurvive_ros2.git
+cd ..
+rosdep install --from-paths src --ignore-src -r -y
+colcon build --packages-select libsurvive_ros2
+source install/setup.bash
 ```
 
-Volume binding of the source tree happens with the correct permission. So, if you edit the source code in the container folder `/home/ros/ros2_ws/src/libsurvive_ros2` your changes will propagate to your host folder, where you can eventually push them upstream. It is also possible to use git within the container, but this is more complicated and not recommended.
+## Run
 
-## Containerized build and test (easiest and recommended)
-
-Install docker and docker-compose: https://docs.docker.com/engine/install/ubuntu/
+The first run on a new setup calibrates the base stations: all base stations on, only 2–3 trackers on, with the global scene solver on (the default):
 
 ```sh
-$ docker compose build
-$ docker compose run libsurvive_ros2 colcon test
+ros2 launch libsurvive_ros2 libsurvive_ros2.launch.py
 ```
 
-This will checkout a lightweight ROS2 rolling container, augment it with a few system dependencies, checkout and build the code and drop you into a bash shell as user `ros` at the home directory `/home/ros/ros2_ws/src`. If you'd rather build and test for ROS2 Foxy on arm64, as an example, you'd do this:
+Stop it with Ctrl+C once libsurvive logs `Global solve with … scenes`; the calibration is then saved. Every later run uses the stored calibration with the solver off, so `libsurvive_world` does not move:
 
 ```sh
-$ docker compose build --build-arg ARCH=arm64 --build-arg ROS_DISTRO=foxy
-$ docker compose run libsurvive_ros2 colcon test  # optional, to test the package
+ros2 launch libsurvive_ros2 libsurvive_ros2.launch.py global_scene_solver:=0
 ```
 
-Note that if you are building on a different architecture than the host you must follow the docker/QEMU installation instructions here before running the command above. Here is a link to a document outlining how this is done: https://docs.nvidia.com/datacenter/cloud-native/playground/x-arch.html
+## Launch arguments
 
-## Native build and test (not recommended)
+| Argument | Default | Meaning |
+|---|---|---|
+| `namespace` | `libsurvive` | namespace of the node and of the IMU, joy and cfg topics |
+| `config_file` | `~/.config/libsurvive/config.json` | calibration file |
+| `verbosity` | `5` | libsurvive verbosity. `5` prints the per-tracker statistics on shutdown; `105` adds the decoder statistics of the base station data (about 75 MB of log per hour) |
+| `reference_basestation` | `302157013` | base station that anchors `libsurvive_world` |
+| `global_scene_solver` | `1` | `0` does not load the global scene solver; `1` runs it without limit; values above 1 cap the number of solves |
+| `force_calibrate` | `0` | `1` clears the stored base station poses and calibrates again |
+| `extra_driver_args` | empty | further libsurvive options, applied last, e.g. `"--usb-hz-output 5"` for the packet rate of every dongle every 5 s |
+| `composable` | `false` | load the driver as a composable node in a component container |
+| `record` | `false` | record `/tf` and `/tf_static` to `libsurvive.bag` in the launch log directory |
+| `rosbridge` | `false` | start a `rosbridge_server` on port 9090 |
+| `foxbridge` | `false` | start a `foxglove_bridge` on port 8765 |
 
-You'll need ROS2 installed: https://docs.ros.org/en/humble/Installation.html
+## License
 
-You'll also need to follow the instructions here: 
-
-```sh
-sudo apt-get install build-essential \
-    cmake \
-    freeglut3-dev \
-    liblapacke-dev \
-    libopenblas-dev \
-    libpcap-dev \
-    libusb-1.0-0-dev \
-    libx11-dev \
-    zlib1g-dev
-```
-
-Finally source ROS2, create a workspace, checkout, compile and test:
-
-```sh
-$ mkdir ~/ros2_ws/src
-$ cd  ~/ros2_ws/src
-$ git clone https://github.com/asymingt/libsurvive_ros2.git
-$ cd ..
-$ rosdep update
-$ rosdep install --from-paths src --ignore-src -r -y
-$ colcon build
-$ colcon test  # optional, to test the package
-$ source install/setup.bash
-```
-
-# Running the code
-
-To run the driver on containerized installations do the following:
-
-```sh
-$ docker compose up
-```
-
-Alternatively, to run the driver on native installations run the following:
-
-```sh
-$ ros2 launch libsurvive_ros2 libsurvive_ros2.launch.py rosbridge:=true
-```
-
-There are three launch arguments to `libsurvive_ros2.launch.py` to help get up and running:
-
-- `namespace = string (default: 'libsurvive')` : This is the namespace on which to add the extra topics for sensor data.
-- `record = boolean (default: false)` : Start a `ros2 bag record` to save `/tf` and `/tf_static` topics to a ros bag in the ROS2 log directory for the current launch ID as `libsurvive.bag`.
-- `foxbridge = boolean (default: false)` : Starts a `foxglove_bridge` to push data over a websocket at point 8765 (high performance).
-- `rosbridge = boolean (default: false)` : Starts a `rosbridge_server` and `rosapi` node to push data over a websocket at 9090 (more flexible).
-- `composable = boolean (default: false)`: For advanced users only -- it shows how to load the component-based version of the code to get zero-copy IPC between it and other composable nodes. 
-
-# Example visualization with Foxglove
-
-After launch the stack (with `rosbridge:=true`), navigate to [this Foxglove link](https://studio.foxglove.dev/?ds=rosbridge-websocket&ds.url=ws%3A%2F%2Flocalhost%3A9090
-) and you should see the data streaming:
-
-![alt text](doc/foxglove.png)
-
-Now move the tracker around and you should see its corresponding transform move around inn the user interface.
-
-# Common questions
-
-- **I don't see any data streaming** Examine the console log. If you see a LIBUSB error, chances are high that you either haven't installed the udev rules, or you haven't mounted the /dev/bus/usb volume correctly into the docker container.
-
-- **How do I configure this for my specific tracker ID?** There's no need -- the libsurvive driver will enumerate all devices, query their ID and publish this ID as the transform name using the TF2 standard topic `/tf`. Base station positions change less frequently, and so they are published at a lowe rate on `/tf_static`.
-
-- **The base stations locations are not where I'd expect them to be** -- The calibration phase of libsurvive works out the relative location of the base stations. It has no idea of their orientation with respect to the room. To fix this, you will need to write your own static transform broadcaster to provide the relationship between your world frame and the `libsurvive_world` frame.
-
-- **In need to send extra arguments to the driver** -- Have a look at the `libsurvive_ros2.launch.py` file, and particularly at the `parameters` variable. You should probably be writing your own launch file, and you can include custom modifications for your specific tracking setup by changing the parameters you pass to the driver.
-
-
-
+MIT, see [LICENSE](LICENSE).

@@ -124,7 +124,6 @@ install(
 # Install the shared things
 install(
   DIRECTORY
-    config
     launch
   DESTINATION share/${PROJECT_NAME})
 
