@@ -42,6 +42,9 @@ include(ExternalProject)
 externalproject_add(libsurvive
   GIT_REPOSITORY https://github.com/collabora/libsurvive.git
   GIT_TAG ce6610f3e06b369d19a6b0b43f0b0e85b1181258
+  PATCH_COMMAND git checkout -- .
+    COMMAND git apply
+    ${CMAKE_CURRENT_SOURCE_DIR}/patches/0001-Estimate-runtime-offset-from-the-fastest-USB-deliver.patch
   CMAKE_ARGS
     -DCMAKE_INSTALL_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/libsurvive-install
     -DCMAKE_BUILD_TYPE=Release
@@ -121,7 +124,6 @@ install(
 # Install the shared things
 install(
   DIRECTORY
-    config
     launch
   DESTINATION share/${PROJECT_NAME})
 

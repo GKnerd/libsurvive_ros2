@@ -1,0 +1,89 @@
+From 5ef42ee860c3dee7676725f460b77593778640c5 Mon Sep 17 00:00:00 2001
+From: Georgios Katranis <georg.katranis@gmail.com>
+Date: Tue, 3 Nov 2026 17:11:27 +0100
+Subject: [PATCH] Estimate runtime offset from the fastest USB delivery
+
+The runtime offset was an average of (PC handling time - tracker time),
+so every stamp carried the average USB handling delay. Samples handled
+faster than average were stamped later than they arrived, and a burst of
+late packets pushed the following stamps tens of ms into the future.
+
+Follow the smallest delay instead: a faster sample replaces the offset
+at once, a late one raises it by 0.1 % of its lateness (follows clock
+drift), and a jump above 100 ms (tracker clock restart, PC clock step)
+replaces it at once.
+
+Register the offset before the raw IMU hook runs, using the long
+timecode the sample will be stored with, so the first sample of a
+tracker is no longer stamped with offset 0 (near 1970).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/driver_vive.c                | 12 +++++++-----
+ src/survive_sensor_activations.c | 12 ++++++++----
+ 2 files changed, 15 insertions(+), 9 deletions(-)
+
+diff --git a/src/driver_vive.c b/src/driver_vive.c
+index 005cfff8..a52bdbfe 100755
+--- a/src/driver_vive.c
++++ b/src/driver_vive.c
+@@ -1832,12 +1832,13 @@ static bool read_imu_data(SurviveObject *w, uint64_t time_in_us, uint16_t time,
+ 	int16_t rZ = POP_SHORT(payloadPtr);
+ 
+ 	FLT agm[9] = {aX, aY, aZ, rX, rY, rZ};
++	uint32_t timecode = ((uint32_t)time << 16) | (timeLSB << 8);
+ 
+ 	SV_VERBOSE(750, "%s IMU: %d " Point3_format " " Point3_format " From: %s", w->codename, timeLSB,
+ 			   LINMATH_VEC3_EXPAND(agm), LINMATH_VEC3_EXPAND(agm + 3), packetToHex(*readPtr, payloadPtr));
+-	SURVIVE_INVOKE_HOOK_SO(raw_imu, w, 3, agm, ((uint32_t)time << 16) | (timeLSB << 8), 0);
+-
+-	SurviveSensorActivations_register_runtime(&w->activations, w->activations.last_imu, time_in_us);
++	SurviveSensorActivations_register_runtime(
++		&w->activations, SurviveSensorActivations_long_timecode_imu(&w->activations, timecode), time_in_us);
++	SURVIVE_INVOKE_HOOK_SO(raw_imu, w, 3, agm, timecode, 0);
+ 
+ 	*readPtr = payloadPtr;
+ 
+@@ -2977,9 +2978,10 @@ void survive_data_cb_locked(uint64_t time_received_us, SurviveUSBInterface *si)
+ 						   survive_colorize("IMU"), survive_run_time(ctx), timecode / 48000000., code);
+ 
+ 				// assert(timecode <= obj->timebase_hz);
++				SurviveSensorActivations_register_runtime(
++					&obj->activations, SurviveSensorActivations_long_timecode_imu(&obj->activations, timecode),
++					time_received_us);
+ 				SURVIVE_INVOKE_HOOK_SO(raw_imu, obj, 3, agm, timecode, code);
+-				SurviveSensorActivations_register_runtime(&obj->activations, obj->activations.last_imu,
+-														  time_received_us);
+ 			}
+ 		}
+ 		// DONE OK.
+diff --git a/src/survive_sensor_activations.c b/src/survive_sensor_activations.c
+index bdc3ee2f..f7be8f8e 100644
+--- a/src/survive_sensor_activations.c
++++ b/src/survive_sensor_activations.c
+@@ -78,14 +78,18 @@ survive_long_timecode SurviveSensorActivations_stationary_time(const SurviveSens
+ 	return last_time - last_move;
+ }
+ 
++// Offset follows the fastest USB delivery; slow rise tracks clock drift, large jumps mean a clock restart
++#define RUNTIME_OFFSET_RISE 0.001
++#define RUNTIME_OFFSET_RESET_US 100000
++
+ void SurviveSensorActivations_register_runtime(SurviveSensorActivations *self, survive_long_timecode tc,
+ 											   uint64_t runtime_clock_us) {
+ 	double runtime_offset = runtime_clock_us - (uint64_t)(tc * 0.0208333333);
+-	if (self->runtime_offset == 0)
++	if (self->runtime_offset == 0 || runtime_offset < self->runtime_offset ||
++		runtime_offset - self->runtime_offset > RUNTIME_OFFSET_RESET_US)
+ 		self->runtime_offset = runtime_offset;
+-	else {
+-		self->runtime_offset = self->runtime_offset * .90 + .1 * runtime_offset;
+-	}
++	else
++		self->runtime_offset += RUNTIME_OFFSET_RISE * (runtime_offset - self->runtime_offset);
+ }
+ 
+ survive_us SurviveSensorActivations_runtime(SurviveSensorActivations *self, survive_long_timecode tc) {
+-- 
+2.43.0
+

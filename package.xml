@@ -4,11 +4,11 @@
 
   <name>libsurvive_ros2</name>
 
-  <version>0.0.1</version>
+  <version>0.1.0</version>
 
   <description>libsurvive driver for ROS2</description>
 
-  <maintainer email="andrew.c.symington@gmail.com">Andrew Symington</maintainer>
+  <maintainer email="georg.katranis@gmail.com">Georgios Katranis</maintainer>
 
   <license>MIT</license>
 
