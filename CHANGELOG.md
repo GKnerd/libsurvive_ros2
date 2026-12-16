@@ -4,10 +4,10 @@ Fork of `asymingt/libsurvive_ros2`, whose last commit is `87c2406` (2025-06-24).
 
 Open work: [TODO.md](TODO.md).
 
-## Unreleased
+## 2026-12-16
 
-- **Timestamp patch for libsurvive, applied at build time.** `CMakeLists.txt` applies `patches/0001-Estimate-runtime-offset-from-the-fastest-USB-deliver.patch` to the pinned libsurvive. libsurvive turns a tracker's clock into PC time with a runtime offset. That offset was an average of (PC handling time − tracker time), so every stamp carried the average USB handling delay, and a burst of late packets pushed the following stamps tens of ms into the future. The patch follows the smallest delay instead: a faster sample replaces the offset at once, a late one raises it by 0.1 % of its lateness (to follow clock drift), and a jump above 100 ms (tracker clock restart, PC clock step) replaces it at once. The offset is also registered before the IMU hook runs, so the first sample of a tracker is no longer stamped near 1970.
-- **Stamps later than the node clock are set to the node clock** (`get_ros_time`). Each clamp is counted, and a warning reports the count and the latest overshoot at most every 5 s (`… stamps were later than the node clock and set to it, latest by … ms`). With the patch, the overshoot is around 1 ms.
+- **Timestamp patch for libsurvive, applied at build time.** `CMakeLists.txt` applies `patches/0001-Estimate-runtime-offset-from-the-fastest-USB-deliver.patch` to the pinned libsurvive. libsurvive turns a tracker's clock into PC time with a runtime offset. That offset was an average of (PC handling time − tracker time), so every stamp carried the average USB handling delay, and a burst of late packets pushed the following stamps tens of ms into the future. The patch follows the smallest delay instead: a faster sample replaces the offset at once, a late one raises it by 0.1 % of its lateness (to follow clock drift), and a jump above 100 ms (tracker clock restart, PC clock step) replaces it at once. The offset is also registered before the IMU hook runs, so the first sample of a tracker is no longer stamped near 1970 (`5cd2697`).
+- **Stamps later than the node clock are set to the node clock** (`get_ros_time`). Each clamp is counted, and a warning reports the count and the latest overshoot at most every 5 s (`… stamps were later than the node clock and set to it, latest by … ms`). With the patch, the overshoot is around 1 ms (`5cd2697`).
 
 ## 2026-11-03
 
